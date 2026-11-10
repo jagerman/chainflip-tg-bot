@@ -15,7 +15,7 @@
 Chainflip RPC endpoint monitor.
 
 Periodically polls block heights on a set of internal/external RPC endpoints
-for btc/eth/arb/sol/dot/hub/tron, compares against public ground-truth RPCs,
+for btc/eth/arb/sol/dot/hub/tron/bsc, compares against public ground-truth RPCs,
 and sends Telegram alerts on state transitions. Also exposes a `/status`
 command that reports the current state of every monitored endpoint.
 
@@ -74,6 +74,7 @@ CHAIN_RPC = {
     'dot':  'substrate',
     'hub':  'substrate',
     'tron': 'evm',
+    'bsc':  'evm',
 }
 
 # Endpoints to monitor — populated from the [endpoints.<chain>] sections of the
@@ -93,6 +94,7 @@ GROUND_TRUTH = {
     'dot':  ('substrate',       'https://rpc.polkadot.io'),
     'hub':  ('substrate',       'https://polkadot-asset-hub-rpc.polkadot.io'),
     'tron': ('evm',             'https://api.trongrid.io/jsonrpc'),
+    'bsc':  ('evm',             'https://bsc-rpc.publicnode.com'),
 }
 
 # Time-behind thresholds (seconds). Uniform across chains; overridable via TOML.

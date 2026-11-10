@@ -72,7 +72,7 @@ critical = "🔴"
 # alert messages. Add as many or as few as you want; only configured chains
 # are monitored.
 #
-# Supported chains: btc, eth, arb, sol, dot, hub, tron
+# Supported chains: btc, eth, arb, sol, dot, hub, tron, bsc
 
 [endpoints.btc]
 public = "https://btc.getblock.io/abc123def456789abcdef0123456789/mainnet/"
@@ -100,8 +100,11 @@ secondary = "http://10.0.0.11:9944"
 [endpoints.tron]
 public = "https://api.tron.quiknode.pro/abcdef0123456789abcdef0123456789/jsonrpc/"
 
+[endpoints.bsc]
+public = "https://bsc.example-provider.com/abcdef0123456789abcdef0123456789"
+
 # Optional ground-truth URL overrides. Built-in defaults are sensible public
-# RPCs (blockstream.info for BTC, publicnode for ETH/DOT/HUB, mainnet-beta for
+# RPCs (blockstream.info for BTC, publicnode for ETH/BSC, mainnet-beta for
 # Solana, polkadot.io for DOT/HUB, trongrid for TRON). Only set entries here
 # if you want to override a default. The RPC protocol for each chain's ground
 # truth is fixed; you only override the URL.

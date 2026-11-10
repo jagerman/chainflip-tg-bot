@@ -80,7 +80,7 @@ The monitor loop runs in an executor thread (via `run_in_executor`) because `sub
 
 A second monitor lives alongside the validator bot in this repo:
 
-- `monitor_rpc.py` — async daemon that polls block heights on btc/eth/arb/sol/dot/hub/tron via httpx and sends Telegram alerts on state transitions. **Send-only** — never calls `getUpdates`, so it can safely share a bot token with `monitor_validators.py` (Telegram only allows one consumer of polled updates per token, but multiple senders are fine).
+- `monitor_rpc.py` — async daemon that polls block heights on btc/eth/arb/sol/dot/hub/tron/bsc via httpx and sends Telegram alerts on state transitions. **Send-only** — never calls `getUpdates`, so it can safely share a bot token with `monitor_validators.py` (Telegram only allows one consumer of polled updates per token, but multiple senders are fine).
 - `check_rpc.py` — one-shot diagnostic script that imports `monitor_rpc` and runs a single poll across all chains, printing heights/lag/errors. Useful for verifying endpoint config without running the daemon.
 - `monitor_rpc.toml` — config (gitignored). Endpoint URLs live here, not in code — they include private VPN IPs and internal DNS.
 - `monitor_rpc.toml.sample` — committed template showing structure with placeholder provider URLs.

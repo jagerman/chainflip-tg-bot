@@ -9,7 +9,7 @@ Usage:
   ./check_rpc.py [-c CONFIG] [chain ...]
 
 Defaults: config is monitor_rpc.toml next to this script; all chains are
-checked. Pass chain names (btc eth arb sol dot hub tron) to limit.
+checked. Pass chain names (btc eth arb sol dot hub tron bsc) to limit.
 """
 
 import argparse

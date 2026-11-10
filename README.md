@@ -3,7 +3,7 @@
 This repo contains two Telegram bots:
 
 1. **Validator Monitor** (`monitor_validators.py`) — multi-user bot that watches Chainflip operators/validators for health issues (offline, reputation drops, aggregate failures). Users register operator addresses via Telegram commands.
-2. **RPC Endpoint Monitor** (`monitor_rpc.py`) — daemon that watches block heights across your btc/eth/arb/sol/dot/hub/tron RPC endpoints (and a public ground-truth source per chain), DM-alerting on lag/unreachability. Also exposes a `/status` command. See [RPC Endpoint Monitor](#rpc-endpoint-monitor-companion-bot) below.
+2. **RPC Endpoint Monitor** (`monitor_rpc.py`) — daemon that watches block heights across your btc/eth/arb/sol/dot/hub/tron/bsc RPC endpoints (and a public ground-truth source per chain), DM-alerting on lag/unreachability. Also exposes a `/status` command. See [RPC Endpoint Monitor](#rpc-endpoint-monitor-companion-bot) below.
 
 ## Validator Monitor
 
@@ -157,7 +157,7 @@ See `monitor_validators.toml.sample` for all options:
 
 ## RPC Endpoint Monitor (companion bot)
 
-A second daemon — `monitor_rpc.py` — that polls block heights on btc/eth/arb/sol/dot/hub/tron across multiple RPC endpoints (your own + a public ground-truth source per chain), alerts when an endpoint falls behind or becomes unreachable, and exposes a `/status` command summarising every monitored endpoint's current state. Alerts go to one hardcoded chat (DM).
+A second daemon — `monitor_rpc.py` — that polls block heights on btc/eth/arb/sol/dot/hub/tron/bsc across multiple RPC endpoints (your own + a public ground-truth source per chain), alerts when an endpoint falls behind or becomes unreachable, and exposes a `/status` command summarising every monitored endpoint's current state. Alerts go to one hardcoded chat (DM).
 
 ### Setup
 
