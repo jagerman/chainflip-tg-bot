@@ -1051,13 +1051,10 @@ def build_network_message(data):
     lines.append(f'<b>Runtime</b>: {_version_str(_spec_version_tuple(data["spec_version"]))}')
     return '\n'.join(lines)
 
-def _plural(count, noun):
-    return f'{count} {noun}' if count == 1 else f'{count} {noun}s'
-
 def build_auction_message(data):
     """Render the projected auction as an HTML message: one line per operator (or
     independent validator), sorted by the bid each of its nodes makes, in the form
-    `[first-last] bid×seats — name`, where first-last are the auction positions
+    `[first-last] bid × seats — name`, where first-last are the auction positions
     its seated nodes take."""
     vanity_map = data['vanity_map']
     entries = sorted(data['entries'], key=lambda x: x['bid'], reverse=True)
@@ -1066,7 +1063,7 @@ def build_auction_message(data):
         f'📊 <b>Projected Auction for Epoch {data["next_epoch"]}</b> (block {data["current_block"]}, {relative_time(data["block_timestamp"])})',
         '',
         f'{data["seats"]} seats, projected MAB {format_flip_whole(data["bond"])} FLIP',
-        '<i>[Positions] per-node bid (FLIP) × nodes in auction</i>',
+        '<i>[positions]</i> <b>per-node FLIP bid</b> × nodes in auction',
         '',
     ]
     for x in entries:
@@ -1078,12 +1075,12 @@ def build_auction_message(data):
         line = ''
         if x['positions']:
             first, last = x['positions']
-            line = f'[{first}] ' if first == last else f'[{first}-{last}] '
-        line += f'{format_flip_whole(x["bid"])}×{x["seats"]} — {name}'
+            line = f'<i>[{first}]</i> ' if first == last else f'<i>[{first}-{last}]</i> '
+        line += f'<b>{format_flip_whole(x["bid"])}</b> × {x["seats"]} — {name}'
         if x['reserve']:
-            line += f', +{_plural(x["reserve"], "reserve node")}'
+            line += f', +{x["reserve"]} reserve'
         if x['unqualified']:
-            line += f', +{_plural(x["unqualified"], "unqualified node")}'
+            line += f', +{x["unqualified"]} unqualified'
         lines.append(line)
     return '\n'.join(lines)
 
