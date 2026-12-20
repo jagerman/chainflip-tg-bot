@@ -28,6 +28,7 @@ Telegram commands:
   /unregister             - Remove an operator from your watch list
   /status                 - Show current status of all monitored operators
   /network                - Show global network statistics
+  /auction                - Show the projected next-epoch auction by operator
 """
 
 import asyncio
@@ -346,6 +347,11 @@ def format_flip(amount):
         return f'{v:.2f}{suffix}'
     return f'{v:.3f}{suffix}'
 
+def format_flip_whole(amount):
+    """Format a raw FLIP amount as whole FLIP with thousands separators. Bids near
+    the auction cutoff often differ by less than format_flip's 3 digits show."""
+    return f'{amount // FLIP_DECIMALS:,}'
+
 def get_operator_financials(api, operator, validators):
     """Fetch balance, total validator stake, and delegation info for an operator."""
     # Operator balance
@@ -476,6 +482,136 @@ def fetch_network_data(api):
         'reputations':      reputations,
         'versions':         versions,
         'spec_version':     runtime.get('spec_version', 0),
+    }
+
+# cf_monitoring_accounts_info takes a bounded list and rejects longer ones as
+# invalid params.
+ACCOUNTS_INFO_BATCH = 10
+
+def fetch_monitoring_accounts_info(api, accounts, block_hash):
+    """Return {account: {'balance': int, 'is_qualified': bool}} for the given
+    accounts as of block_hash, from cf_monitoring_accounts_info."""
+    out = {}
+    for i in range(0, len(accounts), ACCOUNTS_INFO_BATCH):
+        batch = accounts[i:i + ACCOUNTS_INFO_BATCH]
+        result = api.rpc_request('cf_monitoring_accounts_info', [batch, block_hash])['result']
+        for account, info in zip(batch, result):
+            out[account] = {'balance': int(info['balance'], 16), 'is_qualified': info['is_qualified']}
+    return out
+
+def fetch_auction_data(api):
+    """Gather the projected next-epoch auction shown by /auction.
+
+    The auction gives every validator of an operator the same bid: the operator's
+    whole pool (its validators' bids plus its delegations) divided by the number of
+    validators it runs. While that per-node bid is at or below the cutoff, the
+    auction moves the operator's lowest-bidding validator into the pool as a
+    delegator, which raises the per-node bid; validators moved this way sit the
+    epoch out in reserve. cf_monitoring_simulate_auction runs all of this against
+    live bids, but it only reports the operators that win seats, so the pools of
+    operators that win nothing are read from cf_account_info instead.
+
+    Every read is pinned to one block, because the seat and reserve counts come
+    from comparing the simulation against the active bidder list.
+    """
+    block_hash = api.get_chain_head()
+    current_block = api.get_block_number(block_hash)
+    block_timestamp = api.query('Timestamp', 'Now', block_hash=block_hash).value / 1000  # ms -> seconds
+    vanity_map = dict(api.query('AccountRoles', 'VanityNames', block_hash=block_hash).value or [])
+
+    sim = api.rpc_request('cf_monitoring_simulate_auction', [block_hash])['result']
+    # The winners come sorted by descending bid, so a validator's index is its
+    # position in the auction.
+    winners = {v: pos for pos, v in enumerate(sim['auction_outcome']['winners'], 1)}
+    bond = int(sim['auction_outcome']['bond'], 16)
+    seated = sim['operators_info']
+
+    operator_of = {str(k): v.value for k, v in api.query_map('Validator', 'OperatorChoice', block_hash=block_hash)}
+    bidders_by_op = {}
+    independents = []
+    for validator in api.query('Validator', 'ActiveBidder', block_hash=block_hash).value or []:
+        op = operator_of.get(validator)
+        if op:
+            bidders_by_op.setdefault(op, set()).add(validator)
+        else:
+            independents.append(validator)
+
+    # Bidders the simulation says nothing about: independents, and the validators
+    # of operators that won no seats. Their balance and qualification come from
+    # the monitoring RPC, which is far faster than decoding Flip::Account storage
+    # through substrate-interface.
+    unseated = independents + [v for op, b in bidders_by_op.items() if op not in seated for v in b]
+    account_info = fetch_monitoring_accounts_info(api, unseated, block_hash)
+
+    entries = []
+    for op, bidders in bidders_by_op.items():
+        info = seated.get(op)
+        if info:
+            validators = {v: int(a, 16) for v, a in info['validators'].items()}
+            delegators = {d: int(a, 16) for d, a in info['delegators'].items()}
+            seats = len(validators)
+            reserve = len(bidders & delegators.keys())
+            pool = sum(validators.values()) + sum(delegators.values())
+            positions = [winners[v] for v in validators]
+            entries.append({
+                'account': op, 'is_operator': True, 'bid': pool // seats,
+                'seats': seats, 'positions': (min(positions), max(positions)), 'reserve': reserve,
+                # Bidders that fail keygen qualification (offline, outdated CFE,
+                # and so on) are left out of the auction entirely, so they are
+                # neither seated nor in the pool as reserve.
+                'unqualified': len(bidders) - seats - reserve,
+            })
+        else:
+            qualified = {v for v in bidders if account_info[v]['is_qualified']}
+            acct = api.rpc_request('cf_account_info', [op, block_hash])['result']
+            node_bids = [int(a, 16) for v, a in acct['managed_validators'].items() if v in qualified]
+            if not node_bids:
+                entries.append({
+                    'account': op, 'is_operator': True, 'bid': 0,
+                    'seats': 0, 'positions': None, 'reserve': 0, 'unqualified': len(bidders),
+                })
+                continue
+            pool = sum(node_bids) + sum(int(a, 16) for a in acct['delegators'].values())
+            # Moving a validator into the pool as a delegator leaves the pool's
+            # total unchanged, so only the node count changes as the auction
+            # trims; an operator that won nothing ends up at its best per-node
+            # bid, which still falls short of the cutoff.
+            nodes = len(node_bids)
+            while nodes > 1 and pool // nodes <= bond:
+                nodes -= 1
+            entries.append({
+                'account': op, 'is_operator': True, 'bid': pool // nodes,
+                'seats': 0, 'positions': None, 'reserve': len(node_bids),
+                'unqualified': len(bidders) - len(qualified),
+            })
+
+    if independents:
+        max_bids = {str(k): v.value for k, v in api.query_map('Validator', 'ValidatorMaxBid', block_hash=block_hash)}
+        min_bid = api.query('Validator', 'MinimumAuctionBid', block_hash=block_hash).value
+        for validator in independents:
+            balance = account_info[validator]['balance']
+            bid = min(balance, max_bids.get(validator, balance))
+            # Bids under the minimum are dropped before the auction runs, so
+            # these aren't really in contention; many idle independents bid 0.
+            if validator not in winners and bid < min_bid:
+                continue
+            won = validator in winners
+            qualified = account_info[validator]['is_qualified']
+            entries.append({
+                'account': validator, 'is_operator': False, 'bid': bid,
+                'seats': int(won), 'positions': (winners[validator],) * 2 if won else None,
+                'reserve': int(qualified and not won),
+                'unqualified': int(not qualified),
+            })
+
+    return {
+        'current_block':   current_block,
+        'block_timestamp': block_timestamp,
+        'next_epoch':      api.query('Validator', 'CurrentEpoch', block_hash=block_hash).value + 1,
+        'seats':           len(winners),
+        'bond':            bond,
+        'vanity_map':      vanity_map,
+        'entries':         entries,
     }
 
 def is_online(validator, current_block, all_heartbeats):
@@ -915,6 +1051,42 @@ def build_network_message(data):
     lines.append(f'<b>Runtime</b>: {_version_str(_spec_version_tuple(data["spec_version"]))}')
     return '\n'.join(lines)
 
+def _plural(count, noun):
+    return f'{count} {noun}' if count == 1 else f'{count} {noun}s'
+
+def build_auction_message(data):
+    """Render the projected auction as an HTML message: one line per operator (or
+    independent validator), sorted by the bid each of its nodes makes, in the form
+    `[first-last] bid×seats — name`, where first-last are the auction positions
+    its seated nodes take."""
+    vanity_map = data['vanity_map']
+    entries = sorted(data['entries'], key=lambda x: x['bid'], reverse=True)
+
+    lines = [
+        f'📊 <b>Projected Auction for Epoch {data["next_epoch"]}</b> (block {data["current_block"]}, {relative_time(data["block_timestamp"])})',
+        '',
+        f'{data["seats"]} seats, projected MAB {format_flip_whole(data["bond"])} FLIP',
+        '<i>[Positions] per-node bid (FLIP) × nodes in auction</i>',
+        '',
+    ]
+    for x in entries:
+        account = x['account']
+        scan = SCAN_OPERATOR if x['is_operator'] else SCAN_VALIDATOR
+        name = f'<a href="{scan}/{account}">{vanity_map.get(account) or short_addr(account)}</a>'
+        if not x['is_operator']:
+            name += ' (independent)'
+        line = ''
+        if x['positions']:
+            first, last = x['positions']
+            line = f'[{first}] ' if first == last else f'[{first}-{last}] '
+        line += f'{format_flip_whole(x["bid"])}×{x["seats"]} — {name}'
+        if x['reserve']:
+            line += f', +{_plural(x["reserve"], "reserve node")}'
+        if x['unqualified']:
+            line += f', +{_plural(x["unqualified"], "unqualified node")}'
+        lines.append(line)
+    return '\n'.join(lines)
+
 # ── Monitor loop ──────────────────────────────────────────────────────────────
 
 async def monitor_loop(app, conn, api, poll_interval, reminder_interval):
@@ -1130,7 +1302,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         '/wallet &lt;0x… address&gt; [label] — register a delegator wallet to track\n'
         '/unwallet — remove a registered wallet\n'
         '/status — show current validator status\n'
-        '/network — show global network statistics',
+        '/network — show global network statistics\n'
+        '/auction — show the projected next-epoch auction',
         parse_mode=ParseMode.HTML,
     )
 
@@ -1445,6 +1618,19 @@ async def cmd_network(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log.error(f'Network error: {ex}', exc_info=True)
         await placeholder.edit_text(f'⚠️ Error fetching network stats: {ex}')
 
+async def cmd_auction(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    api = context.bot_data['api']
+
+    placeholder = await update.message.reply_text('⏳ Simulating auction...')
+
+    try:
+        data = await asyncio.get_event_loop().run_in_executor(None, fetch_auction_data, api)
+        await placeholder.edit_text(build_auction_message(data), parse_mode=ParseMode.HTML,
+                                    disable_web_page_preview=True)
+    except Exception as ex:
+        log.error(f'Auction error: {ex}', exc_info=True)
+        await placeholder.edit_text(f'⚠️ Error simulating auction: {ex}')
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
@@ -1497,6 +1683,7 @@ def main():
     app.add_handler(CommandHandler('unwallet',   cmd_unwallet))
     app.add_handler(CommandHandler('status',     cmd_status))
     app.add_handler(CommandHandler('network',    cmd_network))
+    app.add_handler(CommandHandler('auction',    cmd_auction))
     app.add_handler(MessageHandler(
         filters.REPLY & filters.TEXT & ~filters.COMMAND,
         handle_force_reply,
@@ -1511,6 +1698,7 @@ def main():
         await app.bot.set_my_commands([
             BotCommand('status',     'Show current status of monitored operators'),
             BotCommand('network',    'Show global Chainflip network statistics'),
+            BotCommand('auction',    'Show projected auction seats and bids by operator'),
             BotCommand('register',   'Monitor a Chainflip operator (provide address)'),
             BotCommand('unregister', 'Stop monitoring an operator'),
             BotCommand('wallet',     'Track a delegator wallet (0x… address, optional label)'),

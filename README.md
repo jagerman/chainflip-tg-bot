@@ -82,6 +82,7 @@ Config file defaults to `monitor_validators.toml` in the same directory as the s
 | `/unwallet` | Remove a tracked wallet (shows clickable buttons) |
 | `/status` | Show current status of all monitored operators |
 | `/network` | Show global network statistics |
+| `/auction` | Show the projected next-epoch auction by operator |
 
 ## Alert Conditions
 
@@ -128,6 +129,15 @@ The `/network` command needs no registration and shows chain-wide state:
 - Reputation breakdown across the authorities: the average, plus a count in each band (2500+, 1000–2499, 0–999, −2820–−1, and −2880–−2821 for dead/long-offline nodes pinned at the floor), using the same thresholds as the alerts, so the counts add up to the authority total
 - CFE versions in use, with a count and share for each
 - The runtime version, in the same `X.Y.Z` form as the CFE versions
+
+## Auction display
+
+The `/auction` command needs no registration and shows the auction for the next epoch as it would resolve against current bids:
+- The number of seats and the projected MAB (the lowest winning bid)
+- One line per operator, sorted by per-node bid. The auction pools each operator's validator stake and delegations and splits it evenly across the operator's validators, so every node of an operator bids the same; the per-node bid is that share
+- How many of the operator's nodes are projected into the auction and the range of auction positions they take, and how many are in reserve. An operator whose per-node bid would fall to or below the cutoff has its lowest-staked nodes moved into its pool as delegators until the bid clears, and those nodes sit the epoch out
+- Bidding nodes that fail qualification (offline, outdated CFE and so on), which are left out of the auction entirely
+- Independent validators, if any bid at least the minimum auction bid
 
 ## Files
 

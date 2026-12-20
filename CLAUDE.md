@@ -61,6 +61,9 @@ The monitor loop runs in an executor thread (via `run_in_executor`) because `sub
 - Block timestamps are in `Timestamp::Now` (milliseconds)
 - `Validator::Bond` is the bid accepted at the *current* epoch's auction; the `min_active_bid` returned by the `cf_monitoring_epoch_state` / `cf_auction_state` RPCs re-resolves the auction against live bids, i.e. the projected MAB for the *next* epoch (it matches `cf_monitoring_simulate_auction`'s `auction_outcome.bond`, which is far more expensive — it returns every operator's bids)
 - `cf_monitoring_epoch_state` returns epoch index, epoch duration, start block, rotation phase and projected MAB in one call
+- The auction gives every validator of an operator the same bid: (validator bids + delegations) / validator count. While that is at or below the cutoff, the lowest-bidding validator is moved into the pool as a delegator (`DelegationSnapshot::maybe_optimize_bid`), so operators can win fewer seats than they have bidders
+- `cf_monitoring_simulate_auction` returns `auction_outcome` (winners sorted by bid, bond) and `operators_info` for winning operators only, already trimmed: validators moved to reserve appear in that operator's `delegators`. Operators that win nothing are absent; `cf_account_info` on an operator gives its live pool (`managed_validators`, `delegators`)
+- `cf_monitoring_accounts_info` returns balance, `is_qualified`, `is_bidding` etc. per account, but accepts at most 10 accounts per call; it is much faster than decoding `Flip::Account` through substrate-interface
 - `Validator::CurrentRotationPhase` is `Idle` when no rotation is running, otherwise `KeygensInProgress`, `KeyHandoversInProgress`, `ActivatingKeys`, `NewKeysActivated` or `SessionRotating`
 - `cf_is_auction_phase` is true for the whole redemption-restricted tail of the epoch (`redemption_period_as_percentage`), not just while a rotation is actually running
 - State chain block time is 6s
